@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>YouTube Playable: Flappy Bird</title>
+    <!-- 1. CRUCIAL: Load the official YouTube Playables SDK first -->
+    <script src="https://youtube.com"></script>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #111;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            overflow: hidden;
+            font-family: sans-serif;
+        }
+        canvas {
+            background-color: #70c5ce;
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+        }
+    </style>
+</head>
+<body>
+
+<canvas id="gameCanvas" width="400" height="600"></canvas>
+
+<script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+
+    // Game Variables
+    let birdY = 300;
+    let birdVelocity = 0;
+    const gravity = 0.4;
+    const jump = -7;
+    let score = 0;
+    let gameOver = false;
+    let isPaused = false;
+
+    // Pipes array
+    let pipes = [];
+    const pipeWidth = 60;
+    const pipeGap = 150;
+    const pipeSpeed = 2;
+    let frameCount = 0;
+
+    // 2. INITIALIZE YOUTUBE PLAYABLES SDK
+    let ytgame = window.ytgame || null;
+
+    function initYouTubePlayable() {
+        if (ytgame) {
+            // Tell YouTube the game engine code has loaded visually
+            ytgame.game.firstFrameReady();
+            
+            // Listen for system events (e.g., someone gets a phone call)
+            ytgame.system.onPause(() => {
+                isPaused = true;
+            });
+            ytgame.system.onResume(() => {
+                isPaused = false;
+                requestAnimationFrame(gameLoop);
+            });
+
+            // Tell YouTube the game is fully interactive and ready to play
+            ytgame.game.gameReady();
+        }
+    }
+
+    // Input Handlers (Works on Mobile Tap and Desktop Spacebar)
+    function handleJump() {
+        if (gameOver) {
+            resetGame();
+            return;
+        }
+        if (!isPaused) {
+            birdVelocity = jump;
+        }
+    }
+
+    window.addEventListener("keydown", (e) => {
+        if (e.code === "Space") handleJump();
+    });
+    canvas.addEventListener("touchstart", (e) => {
+        e.preventDefault();
+        handleJump();
+    });
+    canvas.addEventListener("mousedown", handleJump);
+
+    function resetGame() {
+        birdY = 300;
+        birdVelocity = 0;
+        pipes = [];
+        score = 0;
+        frameCount = 0;
+        gameOver = false;
+    }
+
+    function spawnPipe() {
+        const minHeight = 50;
+        const maxHeight = canvas.height - pipeGap - minHeight;
+        const topPipeHeight = Math.floor(Math.random() * (maxHeight - minHeight + 1)) + minHeight;
+        
+        pipes.push({
+            x: canvas.width,
+            top: topPipeHeight,
+            bottom: canvas.height - (topPipeHeight + pipeGap),
+            passed: false
+        });
+    }
+
+    // Core Game Loop
+    function gameLoop() {
+        if (isPaused) return;
+
+        // Clear Canvas
+        ctx.fillStyle = "#70c5ce";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Update & Draw Bird
+        birdVelocity += gravity;
+        birdY += birdVelocity;
+
+        ctx.fillStyle = "#fbd000"; // Yellow Bird
+        ctx.beginPath();
+        ctx.arc(100, birdY, 15, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Handle Ground Collision
+        if (birdY + 15 >= canvas.height || birdY - 15 <= 0) {
+            gameOver = true;
+        }
+
+        // Manage Pipes
+        frameCount++;
+        if (frameCount % 100 === 0 && !gameOver) {
+            spawnPipe();
+        }
+
+        for (let i = pipes.length - 1; i >= 0; i--) {
+            if (!gameOver) {
+                pipes[i].x -= pipeSpeed;
+            }
+
+            // Draw Top Pipe
+            ctx.fillStyle = "#73bf2e"; // Green Pipe
+            ctx.fillRect(pipes[i].x, 0, pipeWidth, pipes[i].top);
+
+            // Draw Bottom Pipe
+            ctx.fillRect(pipes[i].x, canvas.height - pipes[i].bottom, pipeWidth, pipes[i].bottom);
+
+            // Scoring Logic
+            if (!pipes[i].passed && pipes[i].x + pipeWidth < 100) {
+                score++;
+                pipes[i].passed = true;
+            }
+
+            // Collision Check
+            if (
+                100 + 15 > pipes[i].x && 
+                100 - 15 < pipes[i].x + pipeWidth && 
+                (birdY - 15 < pipes[i].top || birdY + 15 > canvas.height - pipes[i].bottom)
+            ) {
+                gameOver = true;
+            }
+
+            // Remove off-screen pipes
+            if (pipes[i].x + pipeWidth < 0) {
+                pipes.splice(i, 1);
+            }
+        }
+
+        // Draw HUD UI
+        ctx.fillStyle = "#fff";
+        ctx.font = "bold 30px Arial";
+        ctx.textAlign = "center";
+        ctx.fillText(`Score: ${score}`, canvas.width / 2, 50);
+
+        if (gameOver) {
+            ctx.fillStyle = "rgba(0,0,0,0.6)";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = "#fff";
+            ctx.font = "bold 40px Arial";
+            ctx.fillText("GAME OVER", canvas.width / 2, canvas.height / 2 - 20);
+            ctx.font = "20px Arial";
+            ctx.fillText("Tap or press Space to Restart", canvas.width / 2, canvas.height / 2 + 30);
+            
+            // Send highscore to YouTube cloud storage when game ends
+            if (ytgame) {
+                ytgame.game.saveData(JSON.stringify({ highscore: score }));
+            }
+        } else {
+            requestAnimationFrame(gameLoop);
+        }
+    }
+
+    // Startup Execution Order
+    window.onload = () => {
+        initYouTubePlayable();
+        gameLoop();
+    };
+</script>
+
+</body>
+</html>
